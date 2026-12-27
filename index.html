@@ -211,11 +211,21 @@ nav.glisse #lentille{transition:none}nav.glisse #lentille i{scale:1.14}
 #toast{background-color:rgba(0,0,0,.82)}
 #lentille .verre{background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(0,0,0,.35) 55%,rgba(255,255,255,.08));-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:inset 0 1px 1px rgba(255,255,255,.45),inset 0 -1px 3px rgba(255,255,255,.15),0 3px 10px rgba(0,0,0,.5)}
 .btn:not(.b),.puce:not([aria-pressed=true]){background:linear-gradient(165deg,#242427,#0e0e10 60%,#19191c);box-shadow:inset 0 1px 1px rgba(255,255,255,.22),inset 0 -1px 1px rgba(255,255,255,.08)}
+/* YouTube (lecteur officiel, toujours visible) */
+#yt{background:#000;border-top:1px solid var(--trait);padding:0 0 4px}
+#yt[hidden]{display:none}
+#yt iframe{display:block;width:100%;aspect-ratio:16/9;min-height:202px;max-height:40vh;border:0}
+#yt .ligne{padding:4px 8px 0 14px}
+#yt .tx{flex:1;min-width:0}
+body.yt #mini{display:none}
+body.yt #page{padding-bottom:calc(var(--sab) + 370px)}
+body.yt #toast{bottom:calc(var(--sab) + 360px)}
 </style>
 </head>
 <body>
 <main id="page"></main>
 <div id="dock">
+  <div id="yt" hidden></div>
   <div id="mini" hidden></div>
   <nav aria-label="Navigation"></nav>
 </div>
@@ -430,7 +440,7 @@ function bascule() {
   if (!A.src || !A.currentSrc) return charge(true, dernier);
   veut = true; A.play().catch(() => charge(true, dernier)); majTout();
 }
-A.onplaying = () => { attente = false; veut = true; ratés = 0; majTout(); };
+A.onplaying = () => { ytFerme(); attente = false; veut = true; ratés = 0; majTout(); };
 A.onwaiting = () => { if (veut) { attente = true; majTout(); } };
 A.onpause = () => setTimeout(() => { if (A.paused && !A.ended && !attente && veut) { veut = false; majTout(); sauveFile(); } }, 0);
 A.onended = () => suivant(true);
@@ -515,7 +525,7 @@ const pages = {
   },
   recherche() {
     return `<h1>Rechercher</h1><div class="champ">${ic('loupe')}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Titre, artiste, style…" aria-label="Rechercher" value="${esc(q)}"></div>
-    <div class="ligne"><button class="puce" data-a="filtre" data-v="tout" aria-pressed="${filtre === 'tout'}">Tout</button><button class="puce" data-a="filtre" data-v="dl" aria-pressed="${filtre === 'dl'}">À télécharger</button></div><div id="res"></div>`;
+    <div class="ligne"><button class="puce" data-a="filtre" data-v="tout" aria-pressed="${filtre === 'tout'}">Tout</button><button class="puce" data-a="filtre" data-v="dl" aria-pressed="${filtre === 'dl'}">À télécharger</button><button class="puce" data-a="filtre" data-v="yt" aria-pressed="${filtre === 'yt'}">YouTube</button></div><div id="res"></div>`;
   },
   biblio() {
     const o = { dl: 'Téléchargés', likes: 'J’aime', pl: 'Playlists' };
@@ -540,7 +550,8 @@ const pages = {
     return `${retour()}<h1>Réglages</h1><h2>Appli</h2><button class="reglage" data-a="regouts"><span>Mes styles préférés<br><span class="note">${favoris().map(esc).join(', ') || 'Aucun choisi'}</span></span>${ic('crayon')}</button>${bt('couleur', S.couleur, 'Pochettes en couleur', 'Sinon tout reste en noir et blanc')}${bt('mobile', S.mobile, 'Télécharger en 4G/5G', 'Sinon, seulement en Wi-Fi')}
     ${installe ? `<button class="reglage" data-a="installer"><span>Installer l’appli sur l’écran d’accueil</span>${ic('bas')}</button>` : ''}
     <button class="reglage" data-a="viderDl"><span>Supprimer tous les téléchargements<br><span class="note">${poids(Object.values(S.saved).reduce((a, x) => a + x.o, 0))} utilisés</span></span>${ic('corb')}</button>
-    <h2>D’où vient la musique</h2><p class="note">Les albums viennent d’Internet Archive, sous licence Creative Commons : ils se téléchargent. Les autres titres viennent d’Audius : ils s’écoutent en ligne, et se téléchargent quand l’artiste l’autorise.</p>`;
+    <button class="reglage" data-a="ytCle"><span>Clé YouTube<br><span class="note">${S.yt ? 'Enregistrée' : 'Pour chercher sur YouTube'}</span></span>${ic('crayon')}</button>
+    <h2>D’où vient la musique</h2><p class="note">Les albums viennent d’Internet Archive, sous licence Creative Commons : ils se téléchargent. Les autres titres viennent d’Audius : ils s’écoutent en ligne, et se téléchargent quand l’artiste l’autorise. YouTube passe par son lecteur officiel : en ligne seulement, sans téléchargement.</p>`;
   }
 };
 const ONGLETS = [['accueil', 'maison', 'Accueil'], ['biblio', 'biblio', 'Bibliothèque'], ['recherche', 'loupe', 'Recherche'], ['profil', 'moi', 'Profil']];
@@ -614,6 +625,7 @@ function serie() { let k = 0; const d = new Date(); if (!jourDe(d)?.n) d.setDate
 let rq = 0;
 async function cherche() {
   const n = ++rq, m = q.trim(), z = $('#res'); if (!z) return;
+  if (filtre === 'yt') return ytPage();
   if (m.length < 2) { z.innerHTML = `<h2>Parcourir</h2><div class="tuiles">${GENRES.map(g => `<button data-a="genre" data-v="${esc(g)}">${encre(hacher(g), 90)}<span class="bulle">${esc(g)}</span></button>`).join('')}</div>`; return; }
   z.innerHTML = os(6);
   const mm = m.toLowerCase(), ici = [...new Set([...Object.keys(S.saved), ...S.likes])].map(x => T.get(x)).filter(t => t && (t.titre + ' ' + t.artiste + ' ' + (t.album || '')).toLowerCase().includes(mm)).slice(0, 5);
@@ -635,6 +647,43 @@ async function montreAlbum(id) {
   } catch (e) { h = vide('Album indisponible', e.message === 'licence' ? 'Sa licence n’autorise pas le téléchargement.' : 'Vérifie ta connexion, puis réessaie.'); }
   if (R.r === 'album' && R.v === id && $('#alb')) $('#alb').innerHTML = h;
 }
+
+/* ---------- YouTube : lecteur officiel, en ligne seulement ---------- */
+let ytListe = [], ytMot = '';
+const ytId = x => (String(x).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^ ]*&)?v=|shorts\/|live\/|embed\/))([\w-]{11})/) || [])[1];
+const clair = x => new DOMParser().parseFromString(String(x), 'text/html').documentElement.textContent;
+const ytRang = (v, n) => `<div class="t"><button class="go" data-a="ytJoue" data-n="${n}">${img({ img: v.img })}<span class="tx"><b>${esc(v.titre)}</b><span>${esc(v.chaine)}</span></span></button></div>`;
+function ytPage() {
+  const z = $('#res'), m = q.trim(); if (!z) return;
+  if (ytId(m)) { ytListe = [{ id: ytId(m), titre: 'Vidéo du lien collé', chaine: 'YouTube', img: '' }]; z.innerHTML = ytRang(ytListe[0], 0); return; }
+  if (!S.yt) { z.innerHTML = vide('Recherche YouTube à activer', 'Ajoute ta clé YouTube une seule fois. Sans clé, tu peux déjà coller le lien d’une vidéo dans la barre.') + '<button class="btn b" style="width:100%" data-a="ytCle">Ajouter la clé</button>'; return; }
+  if (m && m === ytMot) { z.innerHTML = ytListe.length ? `<h2>Sur YouTube</h2>${ytListe.map(ytRang).join('')}` : vide('Aucun résultat', 'Essaie un autre titre ou artiste.'); return; }
+  z.innerHTML = m.length < 2 ? vide('YouTube', 'Tape un artiste ou un titre, ou colle un lien. Internet obligatoire.') : `<button class="btn b" style="width:100%;margin-top:12px" data-a="ytCherche">Chercher « ${esc(m)} » sur YouTube</button>`;
+}
+// une recherche seulement à la demande : le quota gratuit est limité
+async function ytCherche() {
+  const m = q.trim(); if (filtre !== 'yt' || !S.yt || m.length < 2 || ytId(m) || m === ytMot) return ytPage();
+  $('#res').innerHTML = os(6);
+  try {
+    const r = await fetch('https://www.googleapis.com/youtube/v3/search?' + new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: 20, q: m, key: S.yt }), { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw Error(r.status);
+    ytListe = ((await r.json()).items || []).map(x => ({ id: x.id.videoId, titre: clair(x.snippet.title), chaine: clair(x.snippet.channelTitle), img: x.snippet.thumbnails?.default?.url || '' }));
+    ytMot = m;
+  } catch (e) {
+    if (R.r === 'recherche' && filtre === 'yt' && $('#res')) $('#res').innerHTML = vide('YouTube ne répond pas', ['400', '403'].includes(e.message) ? 'Clé refusée ou quota du jour dépassé. Vérifie la clé dans les Réglages.' : 'Vérifie ta connexion, puis réessaie.');
+    return;
+  }
+  if (R.r === 'recherche' && filtre === 'yt') ytPage();
+}
+function ytJoue(v) {
+  if (!navigator.onLine) return toast('YouTube a besoin d’internet');
+  if (veut) bascule();
+  const z = $('#yt');
+  z.innerHTML = `<div class="ligne entre"><div class="tx"><b>${esc(v.titre)}</b></div><button class="rond" data-a="ytFerme" aria-label="Fermer la vidéo">${ic('x')}</button></div><iframe src="https://www.youtube.com/embed/${v.id}?autoplay=1&playsinline=1&rel=0" title="Lecteur YouTube" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+  z.hidden = false; document.body.classList.add('yt');
+}
+function ytFerme() { const z = $('#yt'); if (z.hidden) return; z.innerHTML = ''; z.hidden = true; document.body.classList.remove('yt'); }
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'q' && filtre === 'yt') { e.target.blur(); ytCherche(); } });
 
 /* ---------- Mises à jour légères ---------- */
 function majEtats() { document.querySelectorAll('.t[data-id]').forEach(e => { const t = T.get(e.dataset.id); if (!t) return; e.classList.toggle('on', cur()?.id === t.id); const s = e.querySelector('.etat'); s.innerHTML = etat(t); s.classList.toggle('ok', !!S.saved[t.id]); s.setAttribute('aria-label', dit(t)); }); }
@@ -706,6 +755,8 @@ const actions = {
     <button class="act" data-a="image" data-v="avatar">${ic('moi')}Photo de profil (image ou GIF)</button><button class="act" data-a="image" data-v="banniere">${ic('image')}Bannière (image ou GIF)</button>${urlAv || urlBan ? `<button class="act" data-a="sansImage">${ic('x')}Remettre les images d’origine</button>` : ''}`); }, filtre(d) { filtre = d.v; rendre(false); }, ongletB(d) { ongletB = d.v; rendre(false); },
   ouvre() { lecteurO = true; history.pushState({ R, L: 1 }, ''); majLecteur(); vueLecteur(); },
   pp: bascule, suiv: () => suivant(), prec: precedent,
+  ytCherche, ytFerme, ytJoue: d => ytJoue(ytListe[+d.n]),
+  ytCle() { feuille(`<h2>Clé YouTube</h2><form data-cle="1"><input class="saisie" name="n" value="${esc(S.yt || '')}" placeholder="Colle la clé ici" aria-label="Clé YouTube" autocomplete="off"><button class="btn b" style="width:100%;margin-top:12px">Enregistrer</button></form><p class="note" style="margin-top:10px">Elle reste sur ce téléphone.</p>`); },
   alea() { S.alea = !S.alea; if (S.alea) melange(); garde(); majLecteur(); }, rep() { S.rep = (S.rep + 1) % 3; garde(); majLecteur(); },
   menu: d => menu(d.id, d.pl),
   like(d) { const t = T.get(d.id), a = S.likes.includes(d.id); S.likes = a ? S.likes.filter(x => x !== d.id) : [d.id, ...S.likes]; retiens(t); ferme(rafraichit); toast(a ? 'Retiré des J’aime' : 'Ajouté aux J’aime'); },
@@ -728,7 +779,7 @@ const actions = {
 };
 document.addEventListener('click', e => { if (e.target.id === 'voile') return ferme(); const b = e.target.closest('[data-a]'); if (b) actions[b.dataset.a](b.dataset, b); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (feuilleO || lecteurO)) history.back(); });
-document.addEventListener('submit', e => { e.preventDefault(); const n = e.target.n.value.trim(), id = e.target.dataset.id; if (!n) return; if (e.target.dataset.nom) { S.nom = n; garde(); ferme(() => rendre(false)); return; } S.pl.unshift({ id: 'p' + Date.now().toString(36), nom: n, ids: id ? [id] : [] }); if (id) retiens(T.get(id)); garde(); ferme(rafraichit); toast('Playlist créée'); });
+document.addEventListener('submit', e => { e.preventDefault(); const n = e.target.n.value.trim(), id = e.target.dataset.id; if (!n) return; if (e.target.dataset.cle) { S.yt = n; ytMot = ''; garde(); ferme(() => rendre(false)); return toast('Clé enregistrée'); } if (e.target.dataset.nom) { S.nom = n; garde(); ferme(() => rendre(false)); return; } S.pl.unshift({ id: 'p' + Date.now().toString(36), nom: n, ids: id ? [id] : [] }); if (id) retiens(T.get(id)); garde(); ferme(rafraichit); toast('Playlist créée'); });
 let frappe; document.addEventListener('input', e => {
   if (e.target.id === 'q') { q = e.target.value; clearTimeout(frappe); frappe = setTimeout(cherche, 450); }
   if (e.target.id === 'barre') { glisse = true; const d = A.duration || cur().dur; e.target.style.setProperty('--p', e.target.value / 10 + '%'); $('#t1').textContent = duree(d * e.target.value / 1000); }
